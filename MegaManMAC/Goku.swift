@@ -16,9 +16,11 @@ extension SKSpriteNode {
         effectNode.shouldRasterize = true
         addChild(effectNode)
         effectNode.addChild(SKSpriteNode(texture: texture))
-        effectNode.filter = CIFilter(name: "CIGaussianBlur", withInputParameters: ["inputRadius":radius])
+        effectNode.filter = CIFilter(name: "CIGaussianBlur", parameters: ["inputRadius":radius])
     }
 }
+
+
 
 class Goku: SKSpriteNode {
     
@@ -26,34 +28,94 @@ class Goku: SKSpriteNode {
         static let weaponCategory: UInt32 = 0x1 << 2
     }
     
-    var stateMachine: GKStateMachine!
-    var health = 28
+    struct NESPhysics {
+        private static let horizontalScale: CGFloat = 1.8
+        private static let verticalScale: CGFloat = 1.2
+        private static let gravityScale: CGFloat = 0.45
+        static let framesPerSecond: CGFloat = 60.0
+        static let jumpInitialVelocity: CGFloat = 4.87109375 * verticalScale
+        static let gravityPerFrame: CGFloat = -0.25 * verticalScale * gravityScale
+        static let terminalFallVelocity: CGFloat = -12.0 * verticalScale
+        static let jumpCutThreshold: CGFloat = 2.12109375 * verticalScale
+        static let jumpShortVelocity: CGFloat = 1.0 * verticalScale
+        static let walkSpeed: CGFloat = 1.375 * horizontalScale
+        static let walkAccelFrames = 4
+        static let walkAccelPhaseSpeed: CGFloat = 0.125 * horizontalScale
+        static let walkDecelFrames = 6
+        static let walkDecelPhaseSpeed: CGFloat = 0.5 * horizontalScale
+        static let airSpeed: CGFloat = 1.3125 * horizontalScale
+        static let ceilingBumpVelocity: CGFloat = -0.25 * verticalScale
+        static let damageHorizontalVelocity: CGFloat = 1.0 * horizontalScale
+        static let damageVerticalVelocity: CGFloat = 2.0 * verticalScale
+    }
     
-    var meter = SKSpriteNode()
+    struct GokuInfo: Codable {
+        var name: String
+        var health: Int
+        var UI: Bool
+        
+    }
+    
+    var stateMachine: GKStateMachine!
+   
+    var healthMeterValue = 28 {
+        didSet {
+            print(healthMeterValue)
+        }
+    }
+    var healthMeter = SKSpriteNode()
     var meterTextures = [SKTexture]()
     
     var barrier = SKNode()
+    
+    enum Transformation {
+        case base
+        case SSG
+        case UI
+    }
+    
+    enum BusterChargeStatus {
+        case charging
+        case charged
+        case shootingCharge
+    }
+    
+    
 
-    var isShooting = false
+    //var isShooting = false
     var isShootingChargeShot = false
     var isCharging = false
     var isSSG = false
     var isUI = false
     var isFalling = false
-    var isTakingDamage = false
+    //var isTakingDamage = false
     var isCharged = false
     var rightPressed = false
     var leftPressed = false
-    var jumpPressed = false
+    var jumpPressed = false {
+        didSet {
+            print("Jump pressed is: \(jumpPressed)")
+        }
+    }
     var shootPressed = false
     
     
     var jumpForce: CGFloat = 0
     var shotTimer: Int = 0
+    var chargeTimer: Int = 0
     var jumpTimer: Int = 0
+    var jumpCounter: Int = 0
     var damageTimer: Int = 0
     var UITimer: Int = 0
     var currentContactPoint: CGPoint = CGPoint(x: 0, y: 0)
+    
+    var parryHitBox = SKShapeNode()
+    
+    var nesVelocity = CGVector(dx: 0, dy: 0)
+    private var horizontalIntent: CGFloat = 0
+    private var groundAccelFrames = 0
+    private var groundDecelFrames = 0
+    private var lastGroundDirection: CGFloat = 0
     
     let UIAura = SKEmitterNode(fileNamed: "MegamanAura.sks")
     let UILight = SKLightNode()
@@ -92,8 +154,9 @@ class Goku: SKSpriteNode {
         static let faceLeft = ActionOptions(rawValue: 1 << 7)
         static let faceRight = ActionOptions(rawValue: 1 << 8)
         static let dashing = ActionOptions(rawValue: 1 << 9)
-//        static let takeDamage = ActionOptions(rawValue: 1 << 10)
+        static let takingDamage = ActionOptions(rawValue: 1 << 10)
         static let chargingLargeBuster = ActionOptions(rawValue: 1 << 11)
+        static let parryMode = ActionOptions(rawValue: 1 << 12)
         
         
         static let jumpingRight: ActionOptions = [.faceRight, .dashing, .jumping]
@@ -106,7 +169,7 @@ class Goku: SKSpriteNode {
     struct WeaponOptions: OptionSet {
         let rawValue: Int
         
-        static let largeBuster    = WeaponOptions(rawValue: 1 << 0)
+        static let largeBuster = WeaponOptions(rawValue: 1 << 0)
         
     }
     
@@ -123,17 +186,16 @@ class Goku: SKSpriteNode {
         yScale = 0.33
         
         physicsBody = SKPhysicsBody(rectangleOf: CGSize(width: 15, height: 23), center: CGPoint(x: 0, y: -13))
-//        physicsBody = SKPhysicsBody(texture: standTexture, size: CGSize(width: 21*2, height: 24*2))
-//        physicsBody = SKPhysicsBody(rectangleOf: CGSize(width: 9, height: 24))
         physicsBody?.usesPreciseCollisionDetection = true
-        physicsBody?.allowsRotation = false
-        physicsBody?.affectedByGravity = true
-        physicsBody?.isDynamic = true
         physicsBody?.restitution = 0
+        physicsBody?.allowsRotation = false
+        physicsBody?.affectedByGravity = false
+        physicsBody?.isDynamic = true
+        
         physicsBody?.mass = 0.1
         physicsBody?.categoryBitMask = GameScene.PhysicsCategory.playerCategory
         physicsBody?.collisionBitMask = GameScene.PhysicsCategory.wallCategory
-        physicsBody?.contactTestBitMask = GameScene.PhysicsCategory.wallCategory | GameScene.PhysicsCategory.enemyCategory
+        physicsBody?.contactTestBitMask = GameScene.PhysicsCategory.wallCategory | GameScene.PhysicsCategory.enemyCategory | PowerUp.PhysicsCategory.powerUpCategory
  
         name = "Goku"
         
@@ -156,8 +218,20 @@ class Goku: SKSpriteNode {
         //Always start MM facing right
         mmActions.insert(.faceRight)
 
+        createParryHitBox()
+        
+        
     }
     
+    func getPlist(withName name: String) -> [String]? {
+        if  let path        = Bundle.main.path(forResource: "GokuInfo", ofType: "plist"),
+            let xml         = FileManager.default.contents(atPath: path),
+            let gokuInfo = try? PropertyListDecoder().decode(GokuInfo.self, from: xml) {
+            print(gokuInfo.health)
+        }
+        
+        return nil
+    }
     
     required init?(coder aDecoder: NSCoder) {
         super.init(coder: aDecoder)
@@ -200,23 +274,7 @@ class Goku: SKSpriteNode {
     }
     
     func dash() {
-        
-        var moveValue: CGFloat
-        
-        //Determine which direction MegaMan is facing and should start running towards
-        if mmActions.contains(.faceRight) {
-            moveValue = 13
-        } else {
-            
-            moveValue = -13
-        }
-        
-        if action(forKey: "Dash") != nil {
-            return
-        }
         mmActions.insert(.dashing)
-        var dash = SKAction.moveBy(x: moveValue, y: 0, duration: 0.1)
-        dash = SKAction.repeatForever(dash)
         if mmActions.contains(.shooting) && mmActions.contains(.jumping) {
             texture = jumpAndShootTexture
         } else if mmActions.contains(.shooting) {
@@ -226,17 +284,14 @@ class Goku: SKSpriteNode {
         } else {
             texture = dashTexture
         }
-        run(dash, withKey: "Dash")
-        
     }
     
-    func jump() {
+    func jump(force _: CGFloat) {
         
         //Insert jumping action
         mmActions.insert(.jumping)
         
         if mmActions.contains(.shooting) {
-            
             texture = jumpAndShootTexture
         } else {
             texture = jumpTexture
@@ -244,20 +299,16 @@ class Goku: SKSpriteNode {
         if isFalling {
             return
         }
-        jumpPressed = true
-        physicsBody?.affectedByGravity = false
-        physicsBody?.applyImpulse(CGVector(dx: 0, dy: 10))
-        let jumpAction = SKAction.repeatForever(SKAction.moveBy(x: 0, y: 15, duration: 0.1))
-        run(jumpAction, withKey: "Jumping")
-        
+        startNESJump()
         
     }
     
     func stopJump() {
-        removeAction(forKey: "Jumping")
-        physicsBody?.affectedByGravity = true
         jumpPressed = false
         jumpTimer = 0
+        if nesVelocity.dy > NESPhysics.jumpShortVelocity {
+            nesVelocity.dy = NESPhysics.jumpShortVelocity
+        }
     }
     
     func float() {
@@ -267,7 +318,7 @@ class Goku: SKSpriteNode {
             return
         }
         
-        let moveValue: CGFloat = 20
+        let moveValue: CGFloat = 10
         
         //Create the action that will move megaman up in the air
         let moveUp = (SKAction.moveBy(x: 0, y: moveValue, duration: 0.5))
@@ -292,7 +343,7 @@ class Goku: SKSpriteNode {
     }
     
     func stopFloating() {
-        physicsBody?.affectedByGravity = true
+        physicsBody?.affectedByGravity = false
     }
     
     func flash(){
@@ -307,18 +358,17 @@ class Goku: SKSpriteNode {
     }
     
     func takeDamge() {
-        
+        texture = damageTexture
         let hitAction = SKAction.animate(with: getSprites(nameOfSprite: "", folder: "GokuHit", action: "gokuHit", theFrames: [1,2,2,1,2,2,1,2,2]), timePerFrame: 0.1, resize: true, restore: true)
         
         flash()
         run(hitAction, withKey: "Damage")
         
-        if mmActions.contains(.faceRight) {
-            physicsBody?.applyImpulse(CGVector(dx: 0, dy: 10))
-        } else {
-            physicsBody?.applyImpulse(CGVector(dx: 0, dy: 10))
-            
-        }
+        let horizontalDirection: CGFloat = mmActions.contains(.faceRight) ? -1 : 1
+        nesVelocity.dx = horizontalDirection * NESPhysics.damageHorizontalVelocity
+        nesVelocity.dy = NESPhysics.damageVerticalVelocity
+        isFalling = true
+        jumpPressed = false
         run(SKAction.playSoundFileNamed("MM_Hurt.wav", waitForCompletion: false))
         
         
@@ -365,7 +415,7 @@ class Goku: SKSpriteNode {
         
         let chargeShot = SKEmitterNode(fileNamed: "ChargeUp.sks")
         chargeShot?.name = "ChargeBeam"
-        //        chargeShot?.targetNode = self.scene
+//        chargeShot?.targetNode = self.scene
         
         let moveRight = SKAction.move(by: CGVector(dx: 2, dy: 0) , duration: 0.1)
         let moveDown = SKAction.move(by: CGVector(dx: 0, dy: -2) , duration: 0.1)
@@ -402,11 +452,11 @@ class Goku: SKSpriteNode {
         let beam = scene?.childNode(withName: "ChargeBeam") as! SKEmitterNode
         beam.targetNode = self
         if (mmActions.contains(.faceRight)) {
-            beam.position.x = position.x + 45
-            beam.position.y = position.y + 5
+            beam.position.x = position.x + 30
+            beam.position.y = position.y - 10
         } else {
-            beam.position.x = position.x - 45
-            beam.position.y = position.y + 5
+            beam.position.x = position.x - 30
+            beam.position.y = position.y - 10
         }
         beam.targetNode = self.scene
         beam.particleBirthRate = 10000
@@ -416,7 +466,7 @@ class Goku: SKSpriteNode {
         
         beam.physicsBody = SKPhysicsBody(circleOfRadius: 15)
         beam.physicsBody?.categoryBitMask = PhysicsCategory.weaponCategory
-//        beam.physicsBody?.collisionBitMask = Met.PhysicsCategory.metCategory
+        beam.physicsBody?.collisionBitMask = 0//Met.PhysicsCategory.metCategory
 //        beam.physicsBody?.contactTestBitMask = Met.PhysicsCategory.metCategory
         beam.physicsBody?.linearDamping = 0
         beam.physicsBody?.affectedByGravity = false
@@ -424,18 +474,18 @@ class Goku: SKSpriteNode {
         beam.zPosition = 1
         
         if (mmActions.contains(.faceRight)) {
-            beam.xScale = fabs(beam.xScale) * 1
+            beam.xScale = abs(beam.xScale) * 1
             beam.run(SKAction.moveBy(x: 667, y: 0, duration: TimeInterval(largeBusterSpeed)), completion: {self.scene?.removeChildren(in: [beam]); self.removeChildren(in: [light])})
         } else if mmActions.contains(.faceLeft) {
-            beam.xScale = fabs(beam.xScale) * -1
+            beam.xScale = abs(beam.xScale) * -1
             beam.run(SKAction.moveBy(x: -667, y: 0, duration: TimeInterval(largeBusterSpeed)), completion: {self.scene?.removeChildren(in: [beam]); self.removeChildren(in: [light])})
         }
         isCharged = false
     }
     
     func removeChargeBeam() {
-        let beam = scene?.childNode(withName: "ChargeBeam") as! SKEmitterNode
-        let light = childNode(withName: "chargeLight") as! SKLightNode
+        guard let beam = scene?.childNode(withName: "ChargeBeam") as? SKEmitterNode else { return }
+        guard let light = childNode(withName: "chargeLight") as? SKLightNode else { return }
         let removeWeapon = SKAction.run {
             self.scene?.removeChildren(in: [beam])
             self.removeChildren(in: [light])
@@ -463,8 +513,7 @@ class Goku: SKSpriteNode {
             
         case "ground":
             
-            isFalling = false
-            
+            landedOnGround()
             switch stateMachine.currentState {
             case is JumpingAndShooting:
                 stateMachine.enter(StandingAndShooting.self)
@@ -479,19 +528,13 @@ class Goku: SKSpriteNode {
                 stateMachine.enter(DashingAndShooting.self)
                 
             case is TakingDamage:
-                print("wait")
+                print("taking damage...please wait")
             default:
                 ()
             }
         case "roof":
-            stopJump()
-            //            switch self.goku.stateMachine.currentState {
-            //            case is TakingDamage:
-            //                print("wait")
-            //            default:
-            //                ()
-            //
-        //            }
+            bumpCeiling()
+
         default:
             ()
         }
@@ -528,7 +571,157 @@ class Goku: SKSpriteNode {
             meterTextures.append(aTextureAtlas.textureNamed(name))
         }
     }
+    
+    func getTransformationStatus(status: Transformation) -> String {
+        switch status {
+        case .base:
+            return "base"
+        case .SSG:
+            return "SSG"
+        case .UI:
+            return "UI"
+        }
+    }
+    
+    func createParryHitBox() {
+        parryHitBox = SKShapeNode(rect: CGRect(x: 0, y: 0, width: 50, height: 50))
+        parryHitBox.strokeColor = .clear
+        parryHitBox.position = CGPoint(x: 0, y: 0)
+        
+//        let path = CGMutablePath()
+//        path.move(to: CGPoint(x: -100, y: 60))
+//        path.addLine(to: CGPoint(x: 10, y: 60))
+//        path.addLine(to: CGPoint(x: 10, y: -60))
+//        path.addLine(to: CGPoint(x: -100, y: -60))
+//        path.closeSubpath()
+        
+        var splinePoints = [CGPoint(x: -10, y: 40),
+                            CGPoint(x: 10, y: 0),
+                            CGPoint(x: -10, y: -40)]
+        let hitBox = SKShapeNode(splinePoints: &splinePoints,
+                                 count: splinePoints.count)
+        
+        let parryPhysicsBody = SKPhysicsBody(edgeChainFrom: hitBox.path!)
+        parryPhysicsBody.affectedByGravity = false
+        parryPhysicsBody.isDynamic = false
+        parryPhysicsBody.categoryBitMask = 0
+        parryPhysicsBody.contactTestBitMask = GameScene.PhysicsCategory.enemyCategory | ShotMan.PhysicsCategory.weaponCategory | Met.PhysicsCategory.weaponCategory
+        parryPhysicsBody.collisionBitMask = Met.PhysicsCategory.weaponCategory
+        parryHitBox.physicsBody = parryPhysicsBody
+        addChild(parryHitBox)
+    }
+    
+    func updateNESPhysics(horizontalIntent: CGFloat, jumpHeld: Bool) {
+        guard let body = physicsBody, body.isDynamic else { return }
+        if mmActions.contains(.floating) || mmActions.contains(.transforming) {
+            nesVelocity = .zero
+            commitNESVelocity()
+            return
+        }
+        if mmActions.contains(.takingDamage) {
+            applyVerticalPhysics(jumpHeld: jumpHeld)
+            commitNESVelocity()
+            return
+        }
+        self.horizontalIntent = horizontalIntent
+        updateHorizontalVelocity()
+        applyVerticalPhysics(jumpHeld: jumpHeld)
+        commitNESVelocity()
+    }
+    
+    func landedOnGround() {
+        isFalling = false
+        nesVelocity.dy = 0
+        jumpCounter = 0
+        groundAccelFrames = NESPhysics.walkAccelFrames
+        groundDecelFrames = 0
+        if horizontalIntent != 0 {
+            lastGroundDirection = horizontalIntent
+        }
+    }
+    
+    func bumpCeiling() {
+        nesVelocity.dy = NESPhysics.ceilingBumpVelocity
+        isFalling = true
+        stopJump()
+    }
+    
+    private func startNESJump() {
+        jumpPressed = true
+        nesVelocity.dy = NESPhysics.jumpInitialVelocity
+        isFalling = true
+        jumpTimer = 0
+    }
+    
+    private func updateHorizontalVelocity() {
+        if isFalling {
+            applyAirControl()
+            return
+        }
+        if horizontalIntent == 0 {
+            applyGroundDeceleration()
+        } else {
+            applyGroundAcceleration(direction: horizontalIntent)
+        }
+    }
+    
+    private func applyGroundAcceleration(direction: CGFloat) {
+        if direction != lastGroundDirection {
+            groundAccelFrames = 0
+        }
+        lastGroundDirection = direction
+        if abs(nesVelocity.dx) < NESPhysics.walkSpeed {
+            if groundAccelFrames < NESPhysics.walkAccelFrames {
+                nesVelocity.dx = direction * NESPhysics.walkAccelPhaseSpeed
+                groundAccelFrames += 1
+            } else {
+                nesVelocity.dx = direction * NESPhysics.walkSpeed
+            }
+        } else {
+            nesVelocity.dx = direction * NESPhysics.walkSpeed
+        }
+        groundDecelFrames = 0
+    }
+    
+    private func applyGroundDeceleration() {
+        if abs(nesVelocity.dx) <= 0.01 || groundDecelFrames >= NESPhysics.walkDecelFrames {
+            nesVelocity.dx = 0
+            groundDecelFrames = NESPhysics.walkDecelFrames
+            return
+        }
+        let sign: CGFloat = nesVelocity.dx >= 0 ? 1 : -1
+        nesVelocity.dx = sign * NESPhysics.walkDecelPhaseSpeed
+        groundDecelFrames += 1
+        groundAccelFrames = 0
+    }
+    
+    private func applyAirControl() {
+        if horizontalIntent == 0 {
+            nesVelocity.dx = 0
+        } else {
+            nesVelocity.dx = horizontalIntent * NESPhysics.airSpeed
+        }
+    }
+    
+    private func applyVerticalPhysics(jumpHeld: Bool) {
+        if !isFalling {
+            nesVelocity.dy = max(0, nesVelocity.dy)
+            return
+        }
+        nesVelocity.dy += NESPhysics.gravityPerFrame
+        if nesVelocity.dy < NESPhysics.terminalFallVelocity {
+            nesVelocity.dy = NESPhysics.terminalFallVelocity
+        }
+        if !jumpHeld && nesVelocity.dy > NESPhysics.jumpCutThreshold {
+            nesVelocity.dy = NESPhysics.jumpShortVelocity
+        }
+    }
+    
+    private func commitNESVelocity() {
+        guard let body = physicsBody, body.isDynamic else { return }
+        let dx = nesVelocity.dx * NESPhysics.framesPerSecond
+        let dy = nesVelocity.dy * NESPhysics.framesPerSecond
+        body.velocity = CGVector(dx: dx, dy: dy)
+    }
+    
 }
-
-
-

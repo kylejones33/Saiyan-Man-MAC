@@ -1,0 +1,24 @@
+Outstanding gameplay fixes:
+
+Physics/Movement
+1. Ultra Instinct collisions freeze movement.
+   - When UI is active and Goku collides with enemies or enemy projectiles, the sprite stops moving instead of continuing with the dodge animation. Expectation: keep horizontal control while the UI visual plays.
+
+2. Post-UI collision choppiness/glitches.
+   - After exiting UI and taking hits, screen/sprite motion becomes jittery. This does not happen in normal mode. Need to trace what state/physics flags remain toggled after UI collisions.
+
+3. Camera transitions triggered at top of screen.
+   - Breaching a vertical barrier at the top of the level still triggers the downward camera transition. Only falling below the bottom threshold should start the drop; upward jumps should not trigger camera moves.
+
+4. Jump pacing still off.
+   - Jump arc is too fast and slightly too high compared to NES Mega Man 2. Need to slow the vertical integration (gravity vs. frame rate) to better match original timing.
+
+Structural/Code Quality
+5. Shared state duplication.
+   - Logic exists both in the split files (e.g., `GameScene_GokuActions.swift`) and the monolithic `CombinedProject.swift`. Decide on one source of truth or add tooling to keep them in sync.
+
+6. Flag explosion / tight coupling.
+   - Many behaviors hinge on global flags (`mmActions`, `downKeys`, `isUI`, etc.), which makes bugs hard to trace. Consider consolidating input state and using fewer, more descriptive enums or data structures.
+
+7. Mixed physics systems.
+   - SKActions (e.g., dash, float), manual velocity setting, and SpriteKit physics forces all coexist. Move toward one approach per motion type to avoid competing impulses.
