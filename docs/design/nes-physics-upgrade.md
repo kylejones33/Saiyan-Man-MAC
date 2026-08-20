@@ -1,24 +1,26 @@
 # NES-Style Player Physics Upgrade
 
-- Status: Proposed
+- Status: Implemented
 - Target: `Goku` player movement in the macOS SpriteKit game
-- Scope: Physics alignment only
+- Scope: Physics alignment and removal of the GameplayKit state runtime
 - Source baseline: Mega Man 2 / Rockman 2 movement data
 
 ## Summary
 
-This upgrade brings the existing `Goku` movement path closer to Mega Man 2's frame-based physics while preserving the current SpriteKit collision bodies, state machine, animation system, and gameplay scaling.
+This upgrade brings the `Goku` movement path closer to Mega Man 2's frame-based physics while preserving the current SpriteKit collision bodies, state definitions, animation system, and gameplay scaling. GameplayKit's state runtime is replaced by a small project-owned state engine with compatible transition semantics.
 
-The change is deliberately incremental. `Goku.nesVelocity` remains the movement source of truth, `updateNESPhysics(horizontalIntent:jumpHeld:)` remains the per-frame entry point, and SpriteKit continues to integrate the committed body velocity. The first implementation pass corrects the gravity scale, ground timing, and jump-cut order without introducing a second movement system.
+`Goku.nesVelocity` is a read-only view of the movement source of truth, `updateNESPhysics(horizontalIntent:jumpHeld:)` is the per-frame entry point, and SpriteKit continues to integrate the committed body velocity. The implementation corrects gravity, ground timing, direction reversal, and jump-cut order without retaining a second movement system.
 
 ## Why this change
 
-The current implementation already contains most of the required model, but four values or behaviors drift from the intended Mega Man 2 baseline:
+The legacy implementation drifted from the intended Mega Man 2 baseline in these areas:
 
 1. Vertical gravity is multiplied by `0.45`, producing a floatier, taller jump.
 2. Ground acceleration lasts four frames instead of seven.
 3. Ground deceleration lasts six frames instead of eight.
 4. The short-jump clamp runs after gravity instead of before it.
+5. Reversing direction at full ground speed bypasses the acceleration phase.
+6. GameplayKit owns player-state transitions even though the game uses only a small subset of its API.
 
 These differences make the character start and stop too quickly and make jump timing less predictable relative to the reference game.
 
@@ -35,9 +37,10 @@ These differences make the character start and stop too quickly and make jump ti
 
 - Bit-exact emulation of NES 8.8 fixed-point overflow or rounding.
 - Replacing SpriteKit physics or collision resolution.
-- Reworking the `GKStateMachine`, input bindings, animations, camera, damage, dash, or transformation systems.
+- Reworking input bindings, animations, camera behavior, dash states, or transformation rules.
+- Retuning damage feel beyond the explicit deterministic knockback migration described below.
 - Retuning sprite sizes, collision masks, room geometry, or camera scale.
-- Changing legacy public call sites such as `jump(force:)` in this pass.
+- Renaming legacy player states or changing their transition allowlists.
 
 ## Reference model and units
 
@@ -77,7 +80,7 @@ Current presentation scales are `horizontalScale = 1.8` and `verticalScale = 1.2
 ```text
 Keyboard state in GameScene
         │
-        ├─ state-machine transitions call jump(force:)
+        ├─ state-machine transitions call jump()
         │                              │
         │                              └─ startNESJump()
         │
@@ -99,13 +102,27 @@ Ownership remains split as follows:
 
 | Responsibility | Owner |
 | --- | --- |
-| Keyboard intent and transition suppression | `GameScene_Update.swift` |
-| Movement constants and per-frame velocity rules | `Goku.swift` |
-| Jump initiation from gameplay states | `GokuStateMachine.swift` → `Goku.jump(force:)` |
-| Floor, roof, and wall classification | `GameScene_Collision.swift` |
+| Keyboard intent, update loop, and transition suppression | `GameScene.swift` |
+| Movement constants and deterministic frame rules | `NESPlayerPhysics.swift` |
+| SpriteKit integration and gameplay exceptions | `Goku.swift` |
+| Jump initiation from gameplay states | `GokuStateMachine.swift` → `Goku.jump()` |
+| Floor, roof, and wall classification | `GameScene.swift` |
 | Final body velocity conversion | `Goku.commitNESVelocity()` |
 
-## Proposed behavior
+### Project-owned state engine
+
+`GameStateMachine.swift` replaces GameplayKit across the app. Existing Goku and Mega Man state classes keep their transition tables and callbacks, but inherit from `GameState` and `GameStateMachine`.
+
+The replacement preserves the relied-upon behavior:
+
+- states are registered and looked up by exact concrete type;
+- an unregistered or disallowed transition returns `false` without changing state;
+- self-transitions are allowed when the current state's transition table allows them;
+- exit runs while the source is current, then the destination becomes current before entry runs;
+- the state-machine back-reference is weak;
+- frame updates are forwarded to the current state unchanged.
+
+## Implemented behavior
 
 ### Logic tick order
 
@@ -176,27 +193,28 @@ No inertia is added in this pass.
 
 Legacy fields such as `jumpTimer`, `jumpPressed`, and `jumpCounter` remain until their state-machine and animation dependencies are audited. Removing them is cleanup, not a prerequisite for the physics correction.
 
-## Implementation plan
+Damage knockback is migrated from accumulating SpriteKit impulses to one explicit, facing-aware velocity. The configured horizontal and vertical values are then advanced by the same deterministic gravity path until landing; they are covered by the core frame tests.
 
-### Phase 1: Correct the existing path
+## Implementation
 
-In `Goku.NESPhysics`:
+### Physics model
 
-- Set `gravityScale` to `1.0` or remove the multiplier while retaining the same result.
-- Set `walkAccelFrames` to `7`.
-- Set `walkDecelFrames` to `8`.
-- Keep `walkDecelPhaseSpeed` at `0.5 * horizontalScale`.
+`NESPlayerPhysics` contains the production constants, counters, and update ordering. `Goku` owns one model instance and commits its per-frame velocity to SpriteKit.
 
-In `applyVerticalPhysics(jumpHeld:)`:
+- Gravity is `-0.25 * verticalScale` with no weakening multiplier.
+- Ground acceleration lasts seven frames, including after a direction reversal.
+- Ground deceleration lasts eight frames at `0.5 * horizontalScale`.
+- Jump release is evaluated against the threshold before gravity.
+- The player body uses zero linear damping so SpriteKit does not alter committed speeds.
+- `commitNESVelocity()` is the normal player-velocity write boundary.
 
-- Move the jump-release clamp before gravity.
-- Keep the terminal-velocity clamp after gravity.
+### State runtime
 
-Do not change public call sites or collision classification in this phase.
+`GameState` and `GameStateMachine` replace all compiled GameplayKit imports. The existing player-state files retain their names, transition allowlists, entry callbacks, and update callbacks.
 
-### Phase 2: Add deterministic verification
+### Deterministic verification
 
-Extract or expose a testable frame-step boundary without changing runtime behavior. Verify sequences rather than single constants:
+The pure physics and state runtimes are exercised through `scripts/test-core.sh`. Tests verify sequences rather than only checking constants:
 
 - seven held ground-input frames followed by full speed;
 - eight neutral ground frames followed by zero speed;
@@ -206,9 +224,9 @@ Extract or expose a testable frame-step boundary without changing runtime behavi
 - ceiling bump followed by descent;
 - landing reset followed by held-input movement.
 
-### Phase 3: Optional fidelity work
+### Optional fidelity work
 
-Only pursue these after Phase 1 playtesting:
+Only pursue these after playtesting:
 
 - Use a fixed-step accumulator if render callbacks are not reliably 60 Hz.
 - Move to manual position integration if exact NES integration order is required.
@@ -255,6 +273,8 @@ Test in a room with a flat floor, a low ceiling, and enough vertical space for a
 - Air speed is constant while a direction is held and zero while horizontal input is neutral.
 - Terminal fall and ceiling-bump behavior remain explicit.
 - Player movement has no new direct `SKPhysicsBody.velocity` writer.
+- Compiled Swift sources have no GameplayKit import or runtime linkage.
+- The project-owned state machine passes transition-order and self-transition tests.
 - Existing state transitions, damage, floating, transformation, collision, and gate behavior still function.
 
 ## Risks and mitigations
@@ -263,7 +283,7 @@ Test in a room with a flat floor, a low ceiling, and enough vertical space for a
 | --- | --- | --- |
 | Render rate differs from 60 Hz | Movement speed and counters drift | Confirm the view targets 60 FPS; add a fixed-step accumulator if needed |
 | Contact count is used as grounded state | Wall contacts may be mistaken for ground | Keep this pass scoped; add floor-specific grounded tracking if playtests expose it |
-| State transitions call `jump(force:)` repeatedly | Jump start may depend on counters and state timing | Preserve call sites and verify transition scenarios before cleanup |
+| State transitions call `jump()` repeatedly | Jump start may depend on state timing | Preserve call sites and verify transition scenarios before cleanup |
 | Stronger gravity changes collision timing | Low ceilings, gates, or camera thresholds may regress | Run the room-based smoke test and inspect transition rooms |
 | Scaling hides reference parity | Raw NES values and runtime feel may diverge | Keep scales centralized and do not tune individual constants independently |
 

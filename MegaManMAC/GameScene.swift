@@ -7,7 +7,6 @@
 //
 
 import SpriteKit
-import GameplayKit
 import AVKit
 
 
@@ -53,6 +52,7 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
     private var camOffSet: CGFloat = 0
     
     var downKeys = Set<String>()
+    private var lastUpdateTime: TimeInterval = 0
     
     
     struct PhysicsCategory {
@@ -585,15 +585,22 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
     }
     
     override func update(_ currentTime: TimeInterval) {
+        let deltaTime: TimeInterval
+        if lastUpdateTime == 0 {
+            deltaTime = 1.0 / 60.0
+        } else {
+            deltaTime = min(max(currentTime - lastUpdateTime, 0), 0.25)
+        }
+        lastUpdateTime = currentTime
         
         if isMegaMan {
-            megaman.stateMachine.update(deltaTime: currentTime)
+            megaman.stateMachine.update(deltaTime: deltaTime)
             updateMegaMan()
             updateMegaManJump()
             updateMegaManTimes()
             updateMegaManCamera()
         } else {
-            goku.stateMachine.update(deltaTime: currentTime)
+            goku.stateMachine.update(deltaTime: deltaTime)
             updateGoku()
             updateGokuJump()
             updateGokuTimes()
@@ -764,15 +771,32 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
     }
     
     func updateGokuJump() {
+        let leftPressed = downKeys.contains("a")
+        let rightPressed = downKeys.contains("d")
+        var horizontalIntent: CGFloat = 0
+        let acceptsHorizontalInput: Bool
 
-        Jump: if !goku.jumpPressed{
-            break Jump
-        } else if goku.jumpPressed {
-            goku.jumpTimer = goku.jumpTimer + 1
-            if goku.jumpTimer >= 15 {
-                goku.stopJump()
+        switch goku.stateMachine.currentState {
+        case is Dashing,
+             is DashingAndShooting,
+             is DashingAndJumping,
+             is DashingAndJumpingAndShooting:
+            acceptsHorizontalInput = true
+        default:
+            acceptsHorizontalInput = false
+        }
+
+        if acceptsHorizontalInput {
+            if leftPressed && !rightPressed {
+                horizontalIntent = -1
+            } else if rightPressed && !leftPressed {
+                horizontalIntent = 1
             }
         }
+
+        let jumpHeld = downKeys.contains("k") && !inTransition
+        goku.updateNESPhysics(horizontalIntent: horizontalIntent,
+                              jumpHeld: jumpHeld)
     }
     
     func updateMegaMan() {
@@ -798,35 +822,6 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
     }
     
     func updateGoku() {
-        
-        if  goku.UILight.isHidden {
-            
-            if goku.mmActions.contains(.faceRight) && (goku.mmActions.contains(.dashing)) {
-                goku.physicsBody?.applyImpulse(CGVector(dx: 3, dy: 0))
-            } else if goku.mmActions.contains(.faceLeft) && (goku.mmActions.contains(.dashing)) {
-                goku.physicsBody?.applyImpulse(CGVector(dx: -3, dy: 0))
-                
-            }
-        } else {
-            goku.physicsBody?.velocity.dx = 0
-        }
-        
-        if  goku.isTakingDamage {
-            if goku.mmActions.contains(.faceRight) {
-                goku.physicsBody?.applyImpulse(CGVector(dx: -5, dy: 0))
-            } else {
-                goku.physicsBody?.applyImpulse(CGVector(dx: 5, dy: 0))
-                
-            }
-        }
-        
-        if !downKeys.contains("a") && !downKeys.contains("d") {
-            if goku.action(forKey: "Dash") != nil {
-                goku.removeAction(forKey: "Dash")
-                goku.mmActions.remove(.dashing)
-            }
-        }
-        
         if goku.physicsBody?.allContactedBodies().count == 0 {
             goku.isFalling = true
             if goku.stateMachine.currentState == goku.stateMachine.state(forClass: DashingAndShooting.self) {
@@ -1366,16 +1361,6 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
                     goku.meter.texture = goku.meterTextures[0]
                     die()
                 } else {
-                    var xForce: CGFloat = 0
-                    
-                    if goku.mmActions.contains(.faceRight) {
-                        xForce = -15
-                        print(xForce)
-                    } else {
-                        xForce = 15
-                        print(xForce)
-                    }
-                    player.physicsBody?.velocity.dx = 20
                     goku.health = goku.health - 2
                     goku.meter.texture = goku.meterTextures[goku.health]
                     
@@ -1701,7 +1686,7 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
                 self.megaman.isPaused = false
             } else {
                 self.goku.physicsBody?.isDynamic = true;
-                self.goku.physicsBody?.affectedByGravity = true
+                self.goku.physicsBody?.affectedByGravity = false
                 self.goku.isPaused = false
             }
             self.hasCamAction = false
@@ -1712,7 +1697,7 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
                 if self.isMegaMan {
                     self.megaman.physicsBody?.applyImpulse(CGVector(dx: 0, dy: 50))
                 } else {
-                    self.goku.physicsBody?.applyImpulse(CGVector(dx: 0, dy: 50))
+                    self.goku.launchFromTransition()
                 }
             }
         }
@@ -2181,7 +2166,7 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
                 self.megaman.physicsBody?.affectedByGravity = true
             } else {
                 self.goku.physicsBody?.isDynamic = true;
-                self.goku.physicsBody?.affectedByGravity = true
+                self.goku.physicsBody?.affectedByGravity = false
                 self.inTransition = false
             }
         }
@@ -2210,5 +2195,3 @@ class GameScene: SKScene, SKPhysicsContactDelegate {
     }
     
 }
-
-

@@ -6,9 +6,9 @@
 //  Copyright © 2018 AngelGenie. All rights reserved.
 //
 
-import GameplayKit
+import Foundation
 
-class GokuStateMachine: GKStateMachine {
+class GokuStateMachine: GameStateMachine {
     init(player: Goku) {
         super.init(states: [
             Standing(player: player), //Running, Jumping, StandShoot
@@ -29,7 +29,7 @@ class GokuStateMachine: GKStateMachine {
     
 }
 
-class GokuState: GKState {
+class GokuState: GameState {
     var goku: Goku
     
     init(player: Goku) {
@@ -46,7 +46,7 @@ class Standing: GokuState { //Running, Jumping, StandShoot
         return false
     }
     
-    override func didEnter(from previousState: GKState?) {
+    override func didEnter(from previousState: GameState?) {
         print(stateMachine?.currentState as Any)
         if previousState is Dashing {
             
@@ -68,6 +68,7 @@ class Standing: GokuState { //Running, Jumping, StandShoot
             
         } else if previousState is TakingDamage {
             goku.removeAction(forKey: "Damage")
+            goku.endDamageKnockback()
             goku.stand()
             
         } else if previousState is ChargingAndShooting {
@@ -88,7 +89,7 @@ class StandingAndShooting: GokuState { //Standing, RunShoot, JumpShoot
         return false
     }
     
-    override func didEnter(from previousState: GKState?) {
+    override func didEnter(from previousState: GameState?) {
         print(stateMachine?.currentState as Any)
         if previousState is Standing {
             
@@ -124,7 +125,7 @@ class Dashing: GokuState { // Standing, RunJump, RunShoot
         return false
     }
     
-    override func didEnter(from previousState: GKState?) {
+    override func didEnter(from previousState: GameState?) {
         print(stateMachine?.currentState as Any)
         if previousState is Standing {
             
@@ -163,7 +164,7 @@ class DashingAndShooting: GokuState { //Running, RunJumpShoot, StandShoot
         return false
     }
     
-    override func didEnter(from previousState: GKState?) {
+    override func didEnter(from previousState: GameState?) {
         print(stateMachine?.currentState as Any)
         
         if previousState is Dashing {
@@ -206,7 +207,7 @@ class Jumping: GokuState { //JumpShoot, RunJump, Standing
         return false
     }
     
-    override func didEnter(from previousState: GKState?) {
+    override func didEnter(from previousState: GameState?) {
         print(stateMachine?.currentState as Any)
         
         
@@ -231,7 +232,7 @@ class Jumping: GokuState { //JumpShoot, RunJump, Standing
             goku.mmActions.remove(.floating)
             goku.mmActions.insert(.jumping)
             goku.texture = goku.jumpTexture
-            goku.physicsBody?.affectedByGravity = true
+            goku.physicsBody?.affectedByGravity = false
         }
     }
 
@@ -259,7 +260,7 @@ class JumpingAndShooting: GokuState { //Jumping, RunShoot
         return false
     }
     
-    override func didEnter(from previousState: GKState?) {
+    override func didEnter(from previousState: GameState?) {
         print(stateMachine?.currentState as Any)
         
         if previousState is DashingAndJumpingAndShooting {
@@ -303,7 +304,7 @@ class DashingAndJumping: GokuState { //Jumping, RunShoot
         return false
     }
     
-    override func didEnter(from previousState: GKState?) {
+    override func didEnter(from previousState: GameState?) {
         print(stateMachine?.currentState as Any)
         
         if previousState is DashingAndJumpingAndShooting {
@@ -353,7 +354,7 @@ class DashingAndJumpingAndShooting: GokuState { //Jumping, RunShoot
         return false
     }
     
-    override func didEnter(from previousState: GKState?) {
+    override func didEnter(from previousState: GameState?) {
         print(stateMachine?.currentState as Any)
         
         if previousState is DashingAndShooting {
@@ -405,7 +406,7 @@ class TakingDamage: GokuState {
         return false
     }
     
-    override func didEnter(from previousState: GKState?) {
+    override func didEnter(from previousState: GameState?) {
         print(stateMachine?.currentState as Any)
         
         if previousState is Standing {
@@ -508,18 +509,15 @@ class TakingDamage: GokuState {
             goku.takeDamge()
             
         } else if previousState is Floating {
-            
-            
-            
-            //print("\(goku.currentActions) Add standing")
+            goku.removeAction(forKey: "Float")
+            goku.mmActions.remove(.floating)
             goku.texture = goku.damageTexture
             goku.takeDamge()
             
         } else if previousState is FloatingAndShooting {
-            
-            
-            
-            //print("\(goku.currentActions) Add standing")
+            goku.removeAction(forKey: "Float")
+            goku.mmActions.remove(.floating)
+            goku.mmActions.remove(.shooting)
             goku.texture = goku.damageTexture
             goku.takeDamge()
             
@@ -549,7 +547,7 @@ class Charging: GokuState {
         return false
     }
     
-    override func didEnter(from previousState: GKState?) {
+    override func didEnter(from previousState: GameState?) {
 //        print(stateMachine?.currentState as Any)
         
         if previousState is Standing {
@@ -571,7 +569,7 @@ class ChargingAndShooting: GokuState {
         return false
     }
     
-    override func didEnter(from previousState: GKState?) {
+    override func didEnter(from previousState: GameState?) {
 //        print(stateMachine?.currentState as Any)
         
         if previousState is Charging {
@@ -591,7 +589,7 @@ class Floating: GokuState { //Running, Jumping, RunJumpShoot
         return false
     }
     
-    override func didEnter(from previousState: GKState?) {
+    override func didEnter(from previousState: GameState?) {
 //        print(stateMachine?.currentState as Any)
         if previousState is Standing {
             goku.removeAction(forKey: "Stand")
@@ -627,7 +625,7 @@ class FloatingAndShooting: GokuState { //RunJump, RunShoot, JumpShoot
         return false
     }
     
-    override func didEnter(from previousState: GKState?) {
+    override func didEnter(from previousState: GameState?) {
 //        print(stateMachine?.currentState as Any)
         if previousState is Floating {
             

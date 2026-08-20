@@ -7,7 +7,6 @@
 //
 
 import SpriteKit
-import GameplayKit
 
 class MegaMan: SKSpriteNode {
     
@@ -15,7 +14,7 @@ class MegaMan: SKSpriteNode {
         static let weaponCategory: UInt32 = 0x1 << 2
     }
     
-    var stateMachine: GKStateMachine!
+    var stateMachine: MegaManStateMachine!
     var health = 28
     
     var meter = SKSpriteNode()
@@ -529,5 +528,4 @@ class MegaMan: SKSpriteNode {
  
  }
  */
-
 
