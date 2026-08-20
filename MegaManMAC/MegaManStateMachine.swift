@@ -6,7 +6,7 @@
 //  Copyright © 2018 AngelGenie. All rights reserved.
 //
 
-import GameplayKit
+import SpriteKit
 
 extension SKTexture
 {
@@ -33,7 +33,7 @@ extension String {
     }
 }
 
-class MegaManStateMachine: GKStateMachine {
+class MegaManStateMachine: GameStateMachine {
     init(player: MegaMan) {
         super.init(states: [
             MegaManStanding(player: player),
@@ -45,7 +45,7 @@ class MegaManStateMachine: GKStateMachine {
     
 }
 
-class MegaManState: GKState {
+class MegaManState: GameState {
     var megaman: MegaMan
     
     init(player: MegaMan) {
@@ -62,7 +62,7 @@ class MegaManStanding: MegaManState {
         return false
     }
     
-    override func didEnter(from previousState: GKState?) {
+    override func didEnter(from previousState: GameState?) {
         
         if previousState is MegaManRunning {
             
@@ -107,7 +107,7 @@ class MegaManRunning: MegaManState {
         return false
     }
     
-    override func didEnter(from previousState: GKState?) {
+    override func didEnter(from previousState: GameState?) {
         megaman.runFrame = "0"
         if previousState is MegaManStanding {
             runCounter = 5
@@ -170,7 +170,7 @@ class MegaManJumping: MegaManState {
         return false
     }
     
-    override func didEnter(from previousState: GKState?) {
+    override func didEnter(from previousState: GameState?) {
         print(stateMachine?.currentState as Any)
         
         if previousState is MegaManStanding {
@@ -206,7 +206,7 @@ class MegaManRunningAndJumping: MegaManState {
         return false
     }
     
-    override func didEnter(from previousState: GKState?) {
+    override func didEnter(from previousState: GameState?) {
         
          if previousState is MegaManRunningAndJumping {
             
@@ -248,7 +248,7 @@ class MegaManTakingDamage: MegaManState {
         return false
     }
     
-    override func didEnter(from previousState: GKState?) {
+    override func didEnter(from previousState: GameState?) {
         print(stateMachine?.currentState as Any)
         
         if previousState is MegaManStanding {
@@ -313,7 +313,7 @@ class MegaManTakingDamage: MegaManState {
 //        return false
 //    }
 //
-//    override func didEnter(from previousState: GKState?) {
+//    override func didEnter(from previousState: GameState?) {
 //        print(stateMachine?.currentState as Any)
 //
 //        if previousState is Standing {
@@ -335,7 +335,7 @@ class MegaManTakingDamage: MegaManState {
 //        return false
 //    }
 //
-//    override func didEnter(from previousState: GKState?) {
+//    override func didEnter(from previousState: GameState?) {
 //        print(stateMachine?.currentState as Any)
 //
 //        if previousState is Charging {
@@ -354,5 +354,4 @@ class MegaManTakingDamage: MegaManState {
 /*
  
  */
-
 

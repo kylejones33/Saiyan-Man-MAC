@@ -83,6 +83,8 @@
 		AB870D8220ACCE43003010C2 /* GameScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABB3A57120A47C430031D0AF /* GameScene.swift */; };
 		AB870D8620B00E85003010C2 /* GokuStateMachine.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB870D8520B00E85003010C2 /* GokuStateMachine.swift */; };
 		AB870D8820B00FB9003010C2 /* Goku.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB870D8720B00FB9003010C2 /* Goku.swift */; };
+		CD1000010000000000000001 /* GameStateMachine.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD1000010000000000000003 /* GameStateMachine.swift */; };
+		CD1000010000000000000002 /* NESPlayerPhysics.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD1000010000000000000004 /* NESPlayerPhysics.swift */; };
 		ABB3A56C20A47C430031D0AF /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABB3A56B20A47C430031D0AF /* AppDelegate.swift */; };
 		ABB3A56E20A47C430031D0AF /* GameScene.sks in Resources */ = {isa = PBXBuildFile; fileRef = ABB3A56D20A47C430031D0AF /* GameScene.sks */; };
 		ABB3A57020A47C430031D0AF /* Actions.sks in Resources */ = {isa = PBXBuildFile; fileRef = ABB3A56F20A47C430031D0AF /* Actions.sks */; };
@@ -219,6 +221,8 @@
 		AB7B905421C06ADB008C5963 /* BG5.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = BG5.png; sourceTree = "<group>"; };
 		AB870D8520B00E85003010C2 /* GokuStateMachine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GokuStateMachine.swift; sourceTree = "<group>"; };
 		AB870D8720B00FB9003010C2 /* Goku.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Goku.swift; sourceTree = "<group>"; };
+		CD1000010000000000000003 /* GameStateMachine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameStateMachine.swift; sourceTree = "<group>"; };
+		CD1000010000000000000004 /* NESPlayerPhysics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NESPlayerPhysics.swift; sourceTree = "<group>"; };
 		ABB3A56820A47C430031D0AF /* MegaManMAC.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MegaManMAC.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		ABB3A56B20A47C430031D0AF /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		ABB3A56D20A47C430031D0AF /* GameScene.sks */ = {isa = PBXFileReference; lastKnownFileType = file.sks; path = GameScene.sks; sourceTree = "<group>"; };
@@ -366,6 +370,8 @@
 				AB097DBC21B729E7003E0AE1 /* Background.png */,
 				ABB3A56D20A47C430031D0AF /* GameScene.sks */,
 				ABB3A57120A47C430031D0AF /* GameScene.swift */,
+				CD1000010000000000000003 /* GameStateMachine.swift */,
+				CD1000010000000000000004 /* NESPlayerPhysics.swift */,
 				AB870D8720B00FB9003010C2 /* Goku.swift */,
 				AB870D8520B00E85003010C2 /* GokuStateMachine.swift */,
 				ABB3A57A20A47C430031D0AF /* Info.plist */,
@@ -692,6 +698,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				CD1000010000000000000001 /* GameStateMachine.swift in Sources */,
+				CD1000010000000000000002 /* NESPlayerPhysics.swift in Sources */,
 				AB1C26D7219CC81A009BCCF0 /* GameScene.swift in Sources */,
 				AB1C26D9219CC81A009BCCF0 /* GokuStateMachine.swift in Sources */,
 				AB1C26DC219CC81A009BCCF0 /* MegaMan.swift in Sources */,

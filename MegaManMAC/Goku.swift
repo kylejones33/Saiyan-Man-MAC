@@ -7,7 +7,6 @@
 //
 
 import SpriteKit
-import GameplayKit
 
 extension SKSpriteNode {
     
@@ -26,7 +25,7 @@ class Goku: SKSpriteNode {
         static let weaponCategory: UInt32 = 0x1 << 2
     }
     
-    var stateMachine: GKStateMachine!
+    var stateMachine: GokuStateMachine!
     var health = 28
     
     var meter = SKSpriteNode()
@@ -54,6 +53,11 @@ class Goku: SKSpriteNode {
     var damageTimer: Int = 0
     var UITimer: Int = 0
     var currentContactPoint: CGPoint = CGPoint(x: 0, y: 0)
+
+    private var nesPhysics = NESPlayerPhysics()
+    var nesVelocity: CGVector {
+        return nesPhysics.velocity
+    }
     
     let UIAura = SKEmitterNode(fileNamed: "MegamanAura.sks")
     let UILight = SKLightNode()
@@ -127,9 +131,10 @@ class Goku: SKSpriteNode {
 //        physicsBody = SKPhysicsBody(rectangleOf: CGSize(width: 9, height: 24))
         physicsBody?.usesPreciseCollisionDetection = true
         physicsBody?.allowsRotation = false
-        physicsBody?.affectedByGravity = true
+        physicsBody?.affectedByGravity = false
         physicsBody?.isDynamic = true
         physicsBody?.restitution = 0
+        physicsBody?.linearDamping = 0
         physicsBody?.mass = 0.1
         physicsBody?.categoryBitMask = GameScene.PhysicsCategory.playerCategory
         physicsBody?.collisionBitMask = GameScene.PhysicsCategory.wallCategory
@@ -200,23 +205,7 @@ class Goku: SKSpriteNode {
     }
     
     func dash() {
-        
-        var moveValue: CGFloat
-        
-        //Determine which direction MegaMan is facing and should start running towards
-        if mmActions.contains(.faceRight) {
-            moveValue = 13
-        } else {
-            
-            moveValue = -13
-        }
-        
-        if action(forKey: "Dash") != nil {
-            return
-        }
         mmActions.insert(.dashing)
-        var dash = SKAction.moveBy(x: moveValue, y: 0, duration: 0.1)
-        dash = SKAction.repeatForever(dash)
         if mmActions.contains(.shooting) && mmActions.contains(.jumping) {
             texture = jumpAndShootTexture
         } else if mmActions.contains(.shooting) {
@@ -226,8 +215,6 @@ class Goku: SKSpriteNode {
         } else {
             texture = dashTexture
         }
-        run(dash, withKey: "Dash")
-        
     }
     
     func jump() {
@@ -244,20 +231,13 @@ class Goku: SKSpriteNode {
         if isFalling {
             return
         }
-        jumpPressed = true
-        physicsBody?.affectedByGravity = false
-        physicsBody?.applyImpulse(CGVector(dx: 0, dy: 10))
-        let jumpAction = SKAction.repeatForever(SKAction.moveBy(x: 0, y: 15, duration: 0.1))
-        run(jumpAction, withKey: "Jumping")
-        
-        
+        startNESJump()
     }
     
     func stopJump() {
-        removeAction(forKey: "Jumping")
-        physicsBody?.affectedByGravity = true
         jumpPressed = false
         jumpTimer = 0
+        nesPhysics.releaseJump()
     }
     
     func float() {
@@ -292,7 +272,7 @@ class Goku: SKSpriteNode {
     }
     
     func stopFloating() {
-        physicsBody?.affectedByGravity = true
+        physicsBody?.affectedByGravity = false
     }
     
     func flash(){
@@ -313,12 +293,9 @@ class Goku: SKSpriteNode {
         flash()
         run(hitAction, withKey: "Damage")
         
-        if mmActions.contains(.faceRight) {
-            physicsBody?.applyImpulse(CGVector(dx: 0, dy: 10))
-        } else {
-            physicsBody?.applyImpulse(CGVector(dx: 0, dy: 10))
-            
-        }
+        nesPhysics.applyDamage(facingRight: mmActions.contains(.faceRight))
+        isFalling = true
+        jumpPressed = false
         run(SKAction.playSoundFileNamed("MM_Hurt.wav", waitForCompletion: false))
         
         
@@ -455,15 +432,13 @@ class Goku: SKSpriteNode {
 
         }
         run(SKAction.moveBy(x: moveValue, y:0, duration: 0.01))
-        physicsBody?.applyImpulse(CGVector(dx: moveValue, dy: 0))
     }
     
     func handleGokuBarrier(name: String) {
         switch name {
             
         case "ground":
-            
-            isFalling = false
+            landedOnGround()
             
             switch stateMachine.currentState {
             case is JumpingAndShooting:
@@ -484,7 +459,7 @@ class Goku: SKSpriteNode {
                 ()
             }
         case "roof":
-            stopJump()
+            bumpCeiling()
             //            switch self.goku.stateMachine.currentState {
             //            case is TakingDamage:
             //                print("wait")
@@ -528,7 +503,60 @@ class Goku: SKSpriteNode {
             meterTextures.append(aTextureAtlas.textureNamed(name))
         }
     }
+
+    func updateNESPhysics(horizontalIntent: CGFloat, jumpHeld: Bool) {
+        guard let body = physicsBody, body.isDynamic else { return }
+
+        if isTakingDamage {
+            nesPhysics.updateVerticalVelocity(jumpHeld: jumpHeld,
+                                              isAirborne: isFalling)
+            commitNESVelocity()
+            return
+        }
+
+        if mmActions.contains(.floating) || mmActions.contains(.transforming) {
+            nesPhysics.stop()
+            commitNESVelocity()
+            return
+        }
+
+        nesPhysics.update(horizontalIntent: horizontalIntent,
+                          jumpHeld: jumpHeld,
+                          isAirborne: isFalling)
+        commitNESVelocity()
+    }
+
+    func landedOnGround() {
+        isFalling = false
+        nesPhysics.land()
+    }
+
+    func bumpCeiling() {
+        nesPhysics.hitCeiling()
+        isFalling = true
+        stopJump()
+    }
+
+    func launchFromTransition() {
+        nesPhysics.startJump(allowsEarlyRelease: false)
+        isFalling = true
+        commitNESVelocity()
+    }
+
+    func endDamageKnockback() {
+        nesPhysics.endDamage()
+        commitNESVelocity()
+    }
+
+    private func startNESJump() {
+        jumpPressed = true
+        jumpTimer = 0
+        isFalling = true
+        nesPhysics.startJump()
+    }
+
+    private func commitNESVelocity() {
+        guard let body = physicsBody, body.isDynamic else { return }
+        body.velocity = nesPhysics.velocityInPointsPerSecond()
+    }
 }
-
-
-
